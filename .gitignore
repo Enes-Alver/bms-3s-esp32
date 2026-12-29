@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+arayuz/ayarlar.json
+
+# KiCad
+*.kicad_prl
+*-backups/
+.history/
+fp-info-cache
+~*.lck
+
+# Proteus
+*.workspace
+Project Backups/
+
+# Editor
+.vscode/

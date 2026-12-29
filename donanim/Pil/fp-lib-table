@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "Batarya")(type "KiCad")(uri "${KIPRJMOD}/Batarya.pretty")(options "")(descr "Proje footprintleri"))
+)

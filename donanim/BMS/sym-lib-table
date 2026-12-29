@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "Batarya")(type "KiCad")(uri "${KIPRJMOD}/Batarya.kicad_sym")(options "")(descr "Proje kutuphanesi"))
+)
