@@ -46,7 +46,7 @@ En düşük hücreden 15 mV'tan fazla yüksek olan hücre dengelenir, fark 5 mV'
 |---|---|
 | ![BMS kartının üç boyutlu görünümü](gorseller/bms-karti-3b.png) | ![Üç 18650 hücreli pil kartı](gorseller/pil-karti.jpg) |
 
-İki kart da 180 × 130 mm ve tek katmanlı. BMS kartı pil kartının üzerine yükseltme ayaklarıyla oturuyor. Elde üretilebilsin diye bütün yollar alt katmanda, köprü kullanmadan çizildi.
+İki kart da 180 × 130 mm ve tek katmanlı. Pil kartı ile BMS kartı, aralarında 15 mm kalacak şekilde distanslarla sırt sırta duruyor, sistem tek parça bir modül oluyor. Elde üretilebilsin diye bütün yollar alt katmanda, köprü kullanmadan çizildi.
 
 | Görev | Eleman |
 |---|---|

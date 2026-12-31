@@ -165,6 +165,11 @@ class Adim:
 
 def ocv_soc(tablo, v, akim, r_mohm):
     """Olculen gerilimden IR dusumunu geri ekler, tablodan dogrusal ara deger bulur."""
+    # Coulomb counting sadece degisimi sayar, pilin bastaki dolulugunu bilemez.
+    # Baslangic dolulugu burada gerilimden bulunur.
+    #
+    # (2) Pil akim verirken ic direncinde I * R kadar gerilim kaybolur, olculen deger dusuk cikar.
+    #     Kayip geri eklenince pilin bostaki (acik devre) gerilimi bulunur.
     r = r_mohm / 1000.0
     v_ocv = v + (akim / 1000.0) * r
     if v_ocv <= tablo[0][1]:
@@ -173,6 +178,9 @@ def ocv_soc(tablo, v, akim, r_mohm):
     if v_ocv >= tablo[-1][1]:
         (s0, v0), (s1, v1) = tablo[-2], tablo[-1]
         return OcvHesap(v, akim, r, v_ocv, s0, v0, s1, v1, float(s1), True)
+    # (3) Gerilim tabloda hangi iki nokta arasindaysa orantiyla doluluk bulunur.
+    #     Ornek: 3,832 V, tabloda 3,79 V = %60 ve 3,88 V = %70
+    #     60 + (3,832 - 3,79) / (3,88 - 3,79) * (70 - 60) = %64,67
     for (s0, v0), (s1, v1) in zip(tablo, tablo[1:]):
         if v0 <= v_ocv <= v1:
             soc = s0 + (v_ocv - v0) / (v1 - v0) * (s1 - s0)
@@ -229,10 +237,19 @@ class CoulombSayaci:
             self._son = None
             self._pencere.clear()
 
+        # (1-4) BASLANGIC: ilk olcumde doluluk gerilimden okunur, sayac sifirdan baslar.
         ocv = self._ocv(o)
         if self.ref is None:
             self._yeni_referans(self.k, o.t, "Başlangıç: gerilimden okundu", ocv, [h.soc for h in ocv])
 
+        # ===================== COULOMB COUNTING =====================
+        # Pilden cikan ve pile giren yuk sayilir: yuk = akim * sure.
+        # Bu fonksiyon her yeni olcumde bir kez calisir (gercek kartta yarim saniyede bir).
+        # Parantez icindeki numaralar arayuzdeki Coulomb Counting sekmesinin satirlaridir.
+        # Ornek: onceki akim 1300,4 mA, simdiki akim 1301,3 mA, arada 1 saniye var.
+
+        # (5) Gecen sure: iki olcumun zamani arasindaki fark.
+        #     5 saniyeden uzunsa veri kesilmis demektir (bosluk).
         onceki = self._son
         dt = o.t - onceki.t if onceki else 0.0
         i0 = onceki.akim if onceki else o.akim
@@ -240,25 +257,52 @@ class CoulombSayaci:
         if bosluk:
             self.bosluk_sayisi += 1
 
-        # yamuk kurali ile integral
+        # (6) Ortalama akim: iki olcum arasinda akim degismis olabilir, o yuzden ikisinin
+        #     ortalamasi alinir. Buna yamuk kurali ile integral denir.
+        #     (1300,4 + 1301,3) / 2 = 1300,85 mA
         i_ort = (i0 + o.akim) / 2.0
+
+        # (7) Gecen yuk = akim * sure. mA, 1000'e bolunup ampere cevrilir.
+        #     Amper * saniye = coulomb, yontemin adi buradan gelir.
+        #     1300,85 / 1000 * 1 = 1,30085 coulomb
+        #     Veri kesildiyse o aralik sayilmaz, deger uydurulmaz.
         dq_as = 0.0 if bosluk else i_ort / 1000.0 * dt
+
+        # (8) mAh'e cevirme: pilin kapasitesi mAh oldugu icin gerekir.
+        #     1 mAh = 0,001 A * 3600 s = 3,6 coulomb
+        #     1,30085 / 3,6 = 0,36135 mAh
         dq = dq_as / 3.6
+
+        # (9) Sarj verimi: akim eksiyse pil sarj oluyordur. Verilen yukun hepsi
+        #     depolanmaz, %99'u sayilir. Desarjda carpan 1'dir.
         verim = a.sarj_verimi / 100.0 if dq < 0 else 1.0
         dq_net = dq * verim
 
+        # (10) SAYAC: bu adimin yuku oncekilerin ustune eklenir.
+        #      Desarjda toplam artar, sarjda dq_net eksi oldugu icin azalir.
+        #      166,20483 + 0,36135 = 166,56618 mAh
         q_onceki = self.q
         self.q += dq_net
-        self.q_mutlak += abs(dq)
+        self.q_mutlak += abs(dq)        # yonune bakmadan toplar, yalniz hata tahmini icin
         if dq_net > 0:
             self.cekilen += dq_net
         else:
             self.verilen -= dq_net
 
+        # (11) DOLULUK: cikan yukun kapasiteye orani baslangic dolulugundan dusulur.
+        #      ref.soc = baslangic dolulugu, q_et = etkin kapasite (2200 mAh)
+        #      78,999 - 100 * 166,56618 / 2200 = %71,428
+        #      Hucreler seri, uclerinden de ayni akim gecer. Bu yuzden tek sayac yeter,
+        #      her hucre kendi baslangic dolulugundan dusulur.
         ref = self.ref
         soc_cc = [s - 100.0 * self.q / self.q_et for s in ref.soc]
 
-        # akim yeterince kucukse dinlenme suresi isler
+        # ================ GERILIMLE DUZELTME (HIBRIT) ================
+        # Akim olcumundeki kucuk hata da toplandigi icin zamanla buyur.
+        # Pil dinlenince gerilim guvenilir hale gelir, sayac onunla duzeltilir.
+
+        # (12) Akim 50 mA'i gecmiyorsa dinlenme suresi isler, gecerse sifirlanir.
+        #      1800 saniye (30 dakika) dolunca pil dinlenmis sayilir.
         if abs(o.akim) <= a.dinlenme_akimi_ma and not bosluk:
             self.dinlenme += dt
         else:
@@ -266,6 +310,9 @@ class CoulombSayaci:
             self.duzeltildi = False
         dinlendi = self.dinlenme >= a.dinlenme_suresi_s
 
+        # (13, 14) Her dinlenmede bir kez: sonuc = %20 sayac + %80 gerilim (alfa = 0,80)
+        #      Ornek: 0,20 * 53,125 + 0,80 * 52,875 = %52,925
+        #      Sayac bundan sonra bu degerden yeniden baslar.
         duzeltme = None
         ham = list(soc_cc)
         if dinlendi and not self.duzeltildi:
@@ -281,6 +328,8 @@ class CoulombSayaci:
             self._pencere.popleft()
         i_uzun = sum(x[1] for x in self._pencere) / len(self._pencere)
 
+        # (15-17) SONUC: hucreler seri oldugu icin paketin dolulugu en dusuk hucreninkidir,
+        #      once o biter. Kalan mAh ve kalan sure bundan hesaplanir.
         paket = min(soc)
         kalan = paket / 100.0 * self.q_et
         sure = None
